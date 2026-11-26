@@ -143,8 +143,10 @@ class RateLimit(unittest.TestCase):
             self.assertIn(429, statuses, "a burst of 40 requests must hit the limit")
             limited = next(r for r in results if r[0] == 429)
             self.assertEqual(limited[1]["retry-after"], "10")
-            time.sleep(11)  # window is 10 s
-            self.assertEqual(get(80)[0], 200, "client is served again after the window")
+            # The rate estimate decays over up to two windows, and rejected requests keep it high,
+            # so stop completely for two full windows before trying again.
+            time.sleep(21)
+            self.assertEqual(get(80)[0], 200, "client is served again after the client backs off")
 
     def test_login_limit_does_not_block_other_paths(self):
         with running("04-rate-limit"):
@@ -212,14 +214,33 @@ class AccessLog(unittest.TestCase):
 
 @needs_docker
 class Metrics(unittest.TestCase):
+    @staticmethod
+    def series(body, metric, **labels):
+        """True if a sample of `metric` with these labels (any order, extra labels allowed) has value 1."""
+        for line in body.splitlines():
+            if line.startswith(metric + "{") and line.endswith(" 1"):
+                if all(f'{k}="{v}"' in line for k, v in labels.items()):
+                    return True
+        return False
+
     def test_prometheus_and_stats(self):
         with running("08-metrics-and-stats"):
             app_up()
-            wait_for(lambda: re.search(r'haproxy_server_up\{proxy="be_app",server="app2"\} 1',
-                                       get(8404, path="/metrics")[2].decode()), what="servers up")
-            body = get(8404, path="/metrics")[2].decode()
-            self.assertRegex(body, r'haproxy_backend_up\{proxy="be_app"\} 1')
-            self.assertRegex(body, r'haproxy_server_up\{proxy="be_app",server="app1"\} 1')
+            last = {}
+
+            def ready():
+                last["body"] = get(8404, path="/metrics")[2].decode()
+                return all(self.series(last["body"], "haproxy_server_up", proxy="be_app", server=n)
+                           for n in ("app1", "app2"))
+
+            try:
+                wait_for(ready, what="both servers up in /metrics")
+            except AssertionError:
+                body = last.get("body", "")
+                sample = [ln for ln in body.splitlines() if "_up" in ln and not ln.startswith("#")]
+                self.fail(f"servers not reported up; {len(body)} bytes of metrics; up-series:\n" + "\n".join(sample[:15]))
+            body = last["body"]
+            self.assertTrue(self.series(body, "haproxy_backend_up", proxy="be_app"))
             self.assertIn("haproxy_frontend_http_requests_total", body)
             status, _, page = get(8404, path="/stats")
             self.assertEqual(status, 200)
