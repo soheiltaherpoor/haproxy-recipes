@@ -230,17 +230,17 @@ class Metrics(unittest.TestCase):
 
             def ready():
                 last["body"] = get(8404, path="/metrics")[2].decode()
-                return all(self.series(last["body"], "haproxy_server_up", proxy="be_app", server=n)
+                return all(self.series(last["body"], "haproxy_server_status", proxy="be_app", server=n, state="UP")
                            for n in ("app1", "app2"))
 
             try:
                 wait_for(ready, what="both servers up in /metrics")
             except AssertionError:
                 body = last.get("body", "")
-                sample = [ln for ln in body.splitlines() if "_up" in ln and not ln.startswith("#")]
-                self.fail(f"servers not reported up; {len(body)} bytes of metrics; up-series:\n" + "\n".join(sample[:15]))
+                sample = [ln for ln in body.splitlines() if "_status" in ln and "be_app" in ln and not ln.startswith("#")]
+                self.fail(f"servers not reported UP; {len(body)} bytes of metrics; status series:\n" + "\n".join(sample[:15]))
             body = last["body"]
-            self.assertTrue(self.series(body, "haproxy_backend_up", proxy="be_app"))
+            self.assertTrue(self.series(body, "haproxy_backend_status", proxy="be_app", state="UP"))
             self.assertIn("haproxy_frontend_http_requests_total", body)
             status, _, page = get(8404, path="/stats")
             self.assertEqual(status, 200)
