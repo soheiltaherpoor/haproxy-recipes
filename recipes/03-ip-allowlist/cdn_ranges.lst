@@ -1,0 +1,3 @@
+# Source ranges of your CDN or upstream proxy. Only these may set the real-client-IP header.
+# Documentation range (RFC 5737): replace with your CDN's published ranges.
+192.0.2.0/24

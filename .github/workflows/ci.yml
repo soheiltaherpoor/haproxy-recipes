@@ -1,0 +1,28 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        haproxy: ["2.8", "3.0"]
+    env:
+      HAPROXY_IMAGE: "haproxy:${{ matrix.haproxy }}"
+      REQUIRE_DOCKER: "1"
+    steps:
+      - uses: actions/checkout@v5
+      - name: Pull HAProxy image
+        run: docker pull "$HAPROXY_IMAGE"
+      - name: Show HAProxy version
+        run: docker run --rm "$HAPROXY_IMAGE" haproxy -v
+      - name: Run tests
+        run: python3 -m unittest discover -s tests -v
